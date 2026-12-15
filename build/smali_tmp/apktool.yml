@@ -1,0 +1,33 @@
+version: 3.0.3-dirty
+apkFileName: CannonRats.apk
+usesFramework:
+  ids:
+  - 1
+sdkInfo:
+  minSdkVersion: 21
+  targetSdkVersion: 33
+versionInfo:
+  versionCode: 1
+  versionName: 1.0.0
+resourcesInfo:
+  packageId: 127
+doNotCompress:
+- arsc
+- png
+- assets/1
+- assets/12
+- assets/14
+- assets/15
+- assets/16
+- assets/18
+- assets/2
+- assets/20
+- assets/22
+- assets/23
+- assets/3
+- assets/4
+- assets/5
+- assets/7
+- assets/8
+- assets/EN
+- assets/dataIGP
