@@ -8,6 +8,7 @@ import java.io.IOException;
 public class Image {
     private Bitmap bitmap;
     private Graphics graphics;
+    private boolean landscapeBackground;
 
     public Image(Bitmap b) {
         this.bitmap = b;
@@ -37,7 +38,12 @@ public class Image {
 
     public static Image createImage(byte[] imageData, int imageOffset, int imageLength) {
         Bitmap b = BitmapFactory.decodeByteArray(imageData, imageOffset, imageLength);
-        return new Image(b);
+        Image image = new Image(b);
+        image.landscapeBackground = b != null
+                && b.getWidth() == Canvas.NATIVE_HEIGHT && b.getHeight() == Canvas.NATIVE_WIDTH
+                && imageLength >= 2 && imageData[imageOffset] == (byte) 0xff
+                && imageData[imageOffset + 1] == (byte) 0xd8;
+        return image;
     }
 
     public static Image createRGBImage(int[] rgb, int width, int height, boolean processAlpha) {
@@ -59,6 +65,10 @@ public class Image {
 
     public int getHeight() {
         return bitmap != null ? bitmap.getHeight() : 0;
+    }
+
+    boolean isLandscapeBackground() {
+        return landscapeBackground;
     }
 
     public Bitmap getBitmap() {

@@ -42,11 +42,12 @@ public class MainActivity extends Activity {
     private boolean audioMuted = false;
     private int displayMode = 1; // 1 = Fullscreen Stretch, 0 = Fit Aspect (800x480)
 
-    // Cannon Rats Cheats
-    private volatile boolean godModeEnabled = false;
-    private volatile boolean infiniteMagicEnabled = false;
-    private volatile boolean oneHitKoEnabled = false;
-    private volatile boolean cheatLoopRunning = true;
+    private static final int WORLD_COUNT = 6;
+    private static final int LEVELS_PER_WORLD = 16;
+    private static final int LOCKED_LEVEL = 0x10000000;
+    private static final int WORLD_UNLOCK_PENDING = 0x00200000;
+    private static final int COIN_ENTITY = 18;
+    private static final int COLLECTIBLE_STATE = 1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,8 +65,9 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            getWindow().getAttributes().layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            WindowManager.LayoutParams window = getWindow().getAttributes();
+            window.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(window);
         }
         hideSystemUI();
 
@@ -96,101 +98,117 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                while (cheatLoopRunning) {
-                    try {
-                        if (godModeEnabled || infiniteMagicEnabled || oneHitKoEnabled) {
-                            applyActiveCheats();
-                        }
-                        Thread.sleep(120);
-                    } catch (Throwable ignored) {}
-                }
-            }
-        }, "WOTTCheatThread").start();
-
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
                 try {
                     Thread.sleep(120);
-                    Log.i(TAG, "Starting MIDlet GloftTITA...");
+                    Log.i(TAG, "Starting MIDlet GloftRATS...");
                     Class<?> cls = Class.forName("GloftRATS");
                     midlet = (MIDlet) cls.getDeclaredConstructor().newInstance();
                     Method startApp = cls.getDeclaredMethod("startApp");
                     startApp.setAccessible(true);
                     startApp.invoke(midlet);
-                    Log.i(TAG, "MIDlet GloftTITA started successfully!");
+                    Log.i(TAG, "MIDlet GloftRATS started successfully!");
                 } catch (Throwable t) {
-                    Log.e(TAG, "Error starting MIDlet GloftTITA", t);
+                    Log.e(TAG, "Error starting MIDlet GloftRATS", t);
                 }
             }
         }, "MidletBootThread").start();
     }
 
-    private static Field findField(Class<?> cls, String name, Class<?> type) {
-        for (Field f : cls.getDeclaredFields()) {
-            if (name.equals(f.getName()) && f.getType() == type) {
-                f.setAccessible(true);
-                return f;
+    private static Field engineField(Class<?> owner, String name, Class<?> type)
+            throws NoSuchFieldException {
+        for (Field field : owner.getDeclaredFields()) {
+            if (field.getName().equals(name) && field.getType() == type) {
+                field.setAccessible(true);
+                return field;
             }
         }
-        return null;
+        throw new NoSuchFieldException(owner.getName() + "." + name);
     }
 
-    private static Field findFieldByTypeName(Class<?> cls, String name, String typeName) {
-        for (Field f : cls.getDeclaredFields()) {
-            if (name.equals(f.getName()) && typeName.equals(f.getType().getName())) {
-                f.setAccessible(true);
-                return f;
-            }
-        }
-        return null;
-    }
-
-    private Object getHeroObj() {
+    private void collectLevelCoins() {
         try {
-            Class<?> pCls = Class.forName("p");
-            Field fb = findFieldByTypeName(pCls, "b", "o");
-            if (fb != null) return fb.get(null);
-        } catch (Throwable ignored) {}
-        return null;
+            Class<?> entity = Class.forName("g");
+            Class<?> entityArray = Class.forName("[Lg;");
+            Object[] groups = (Object[]) engineField(entity, "a", entityArray).get(null);
+            Field next = engineField(entity, "f", entity);
+            Field kind = engineField(entity, "g", int.class);
+            Field state = engineField(entity, "m", int.class);
+            Field pickedUp = engineField(entity, "c", boolean.class);
+
+            int collected = 0;
+            for (Object first : groups) {
+                for (Object object = first; object != null; object = next.get(object)) {
+                    if (kind.getInt(object) == COIN_ENTITY
+                            && state.getInt(object) == COLLECTIBLE_STATE
+                            && !pickedUp.getBoolean(object)) {
+                        // The next game update handles this flag exactly like a coin collision.
+                        pickedUp.setBoolean(object, true);
+                        collected++;
+                    }
+                }
+            }
+            showCheatStatus(collected == 0 ? "Mulai level yang masih punya koin."
+                    : "Mengambil " + collected + " koin.");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.e(TAG, "Could not collect Cannon Rats coins", e);
+            showCheatStatus("Cheat koin gagal.");
+        }
     }
 
-    private void applyActiveCheats() {
-        // Belum ada hook gameplay cheat khusus untuk Cannon Rats
+    private void unlockLevels(javax.microedition.lcdui.Canvas canvas) {
+        try {
+            Class<?> engine = canvas.getClass();
+            int[] progress = (int[]) engineField(engine, "ai", int[].class).get(null);
+            if (progress == null || progress.length < WORLD_COUNT * (LEVELS_PER_WORLD + 2)) {
+                showCheatStatus("Buka peta level dulu.");
+                return;
+            }
+            Method saveProgress = engine.getDeclaredMethod("v");
+            saveProgress.setAccessible(true);
+            // Each world has two metadata entries before its level records.
+            for (int world = 0; world < WORLD_COUNT; world++) {
+                int firstLevel = world * (LEVELS_PER_WORLD + 2) + 2;
+                progress[firstLevel] &= ~WORLD_UNLOCK_PENDING;
+                for (int level = 0; level < LEVELS_PER_WORLD; level++) {
+                    progress[firstLevel + level] &= ~LOCKED_LEVEL;
+                }
+            }
+            saveProgress.invoke(null);
+            showCheatStatus("Semua level terbuka. Buka ulang peta untuk melihatnya.");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.e(TAG, "Could not unlock Cannon Rats levels", e);
+            showCheatStatus("Cheat buka level gagal.");
+        }
+    }
+
+    private void showCheatStatus(String message) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     public void showCheatDialog() {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                String[] cheats = new String[]{
-                        "ℹ️ Cheat Gameplay (Belum Tersedia)",
-                        "🔄 Restart Game"
-                };
-
-                AlertDialog.Builder builder = new AlertDialog.Builder(MainActivity.this, AlertDialog.THEME_DEVICE_DEFAULT_DARK);
-                builder.setTitle("⚡ CHEAT CANNON RATS");
-                builder.setItems(cheats, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) {
-                            Toast.makeText(MainActivity.this, "Cheat gameplay Cannon Rats belum tersedia.", Toast.LENGTH_SHORT).show();
-                        } else if (which == 1) {
-                            recreate();
-                        }
-                        hideSystemUI();
-                    }
-                });
-                builder.setNegativeButton("Tutup", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        dialog.dismiss();
-                        hideSystemUI();
-                    }
-                });
-                builder.show();
+        AlertDialog.Builder builder = new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK);
+        builder.setTitle("Cheat Cannon Rats");
+        builder.setItems(new String[]{"Ambil Semua Koin Level", "Buka Semua Level (Simpan)", "Restart Game"},
+                (dialog, action) -> {
+            if (action == 2) {
+                recreate();
+                return;
+            }
+            javax.microedition.lcdui.Canvas canvas = javax.microedition.lcdui.Canvas.currentInstance;
+            if (canvas == null) {
+                showCheatStatus("Game masih dimuat.");
+            } else if (!canvas.postGameAction(action == 0 ? this::collectLevelCoins : () -> unlockLevels(canvas))) {
+                showCheatStatus("Tunggu sampai cheat sebelumnya diterapkan.");
             }
         });
+        builder.setNegativeButton("Tutup", null);
+        AlertDialog dialog = builder.create();
+        dialog.setOnDismissListener(closed -> hideSystemUI());
+        dialog.show();
     }
 
     public void showMenuDialog() {
@@ -278,12 +296,6 @@ public class MainActivity extends Activity {
         if (javax.microedition.lcdui.Canvas.currentInstance != null) {
             try { javax.microedition.lcdui.Canvas.currentInstance.dispatchShowNotify(); } catch (Throwable ignored) {}
         }
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        cheatLoopRunning = false;
     }
 
     @Override

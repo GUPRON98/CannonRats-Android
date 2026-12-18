@@ -31,6 +31,7 @@ public class Graphics {
     private int[] rgbOpaqueRow;
     private final Rect tmpSrcRect = new Rect();
     private final Rect tmpDstRect = new Rect();
+    private final Matrix backgroundRotation = new Matrix();
 
     public Graphics(Bitmap bitmap) {
         if (bitmap != null) {
@@ -349,6 +350,21 @@ public class Graphics {
                            int transform, int x_dest, int y_dest, int anchor) {
         if (src == null || src.getBitmap() == null || width <= 0 || height <= 0) return;
         Bitmap srcBmp = src.getBitmap();
+
+        // The title and loading backgrounds are landscape JPEGs. The original tiler clips
+        // them to the portrait buffer before rotating, so later tiles cannot fill the screen.
+        if (src.isLandscapeBackground() && transform == 0 && anchor == (TOP | LEFT)
+                && x_src == x_dest && y_src == y_dest && transX == 0 && transY == 0
+                && canvas.getWidth() == javax.microedition.lcdui.Canvas.NATIVE_WIDTH && canvas.getHeight() == javax.microedition.lcdui.Canvas.NATIVE_HEIGHT
+                && clipRect.left == 0 && clipRect.top == 0
+                && clipRect.right == javax.microedition.lcdui.Canvas.NATIVE_WIDTH && clipRect.bottom == javax.microedition.lcdui.Canvas.NATIVE_HEIGHT) {
+            if (x_src == 0 && y_src == 0) {
+                backgroundRotation.setRotate(90);
+                backgroundRotation.postTranslate(javax.microedition.lcdui.Canvas.NATIVE_WIDTH, 0);
+                canvas.drawBitmap(srcBmp, backgroundRotation, null);
+            }
+            return;
+        }
 
         int destX = x_dest + transX;
         int destY = y_dest + transY;
